@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mapa Light — Rede e Vegetação</title>
+
+  <!-- MapLibre GL JS -->
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+
+  <!-- PMTiles protocol -->
+  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── HEADER ── */
+    #header {
+      background: linear-gradient(90deg, #0d1117 0%, #161b22 100%);
+      border-bottom: 1px solid #30363d;
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    #header .logo {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 900; font-size: 16px; color: white;
+      letter-spacing: -1px;
+    }
+
+    #header h1 {
+      font-size: 15px; font-weight: 600;
+      color: #f0f6fc;
+      letter-spacing: 0.3px;
+    }
+
+    #header p {
+      font-size: 11px; color: #8b949e; margin-top: 1px;
+    }
+
+    /* ── LAYOUT ── */
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* ── SIDEBAR ── */
+    #sidebar {
+      width: 240px;
+      background: #161b22;
+      border-right: 1px solid #30363d;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      flex-shrink: 0;
+    }
+
+    .sidebar-section {
+      padding: 14px 14px 8px;
+      border-bottom: 1px solid #21262d;
+    }
+
+    .sidebar-section h3 {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #8b949e;
+      margin-bottom: 10px;
+    }
+
+    .layer-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 4px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s;
+      user-select: none;
+    }
+
+    .layer-item:hover { background: #21262d; }
+
+    .layer-item input[type="checkbox"] {
+      accent-color: #f97316;
+      width: 14px; height: 14px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .layer-swatch {
+      width: 22px; height: 10px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .layer-swatch.line {
+      height: 4px;
+      border-radius: 2px;
+    }
+
+    .layer-swatch.outline {
+      height: 14px; width: 18px;
+      background: transparent !important;
+      border-radius: 4px;
+    }
+
+    .layer-label {
+      font-size: 12px;
+      color: #c9d1d9;
+      line-height: 1.3;
+    }
+
+    .layer-sublabel {
+      font-size: 10px;
+      color: #8b949e;
+    }
+
+    /* ── OPACITY SLIDER ── */
+    .opacity-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 4px 8px;
+    }
+
+    .opacity-row label {
+      font-size: 10px;
+      color: #8b949e;
+      width: 60px;
+      flex-shrink: 0;
+    }
+
+    .opacity-row input[type="range"] {
+      flex: 1;
+      accent-color: #f97316;
+      height: 3px;
+    }
+
+    .opacity-row span {
+      font-size: 10px;
+      color: #8b949e;
+      width: 28px;
+      text-align: right;
+    }
+
+    /* ── STATUS BADGE ── */
+    #status {
+      margin: 10px 14px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 11px;
+      background: #21262d;
+      color: #8b949e;
+      border: 1px solid #30363d;
+    }
+
+    #status.loading { color: #d29922; border-color: #d29922; }
+    #status.ready   { color: #3fb950; border-color: #3fb950; }
+    #status.error   { color: #f85149; border-color: #f85149; }
+
+    /* ── MAP ── */
+    #map {
+      flex: 1;
+      position: relative;
+    }
+
+    /* ── ZOOM INFO ── */
+    #zoom-badge {
+      position: absolute;
+      bottom: 30px; right: 10px;
+      background: rgba(13,17,23,0.85);
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11px;
+      color: #8b949e;
+      z-index: 5;
+      pointer-events: none;
+    }
+
+    /* ── INSTRUÇÃO INICIAL ── */
+    #overlay-hint {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(13,17,23,0.92);
+      border: 1px solid #30363d;
+      border-radius: 12px;
+      padding: 28px 32px;
+      text-align: center;
+      z-index: 20;
+      max-width: 340px;
+      pointer-events: none;
+    }
+
+    #overlay-hint h2 {
+      font-size: 14px;
+      color: #f0f6fc;
+      margin-bottom: 8px;
+    }
+
+    #overlay-hint p {
+      font-size: 12px;
+      color: #8b949e;
+      line-height: 1.6;
+    }
+
+    #overlay-hint code {
+      display: inline-block;
+      margin-top: 12px;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 4px 8px;
+      font-size: 11px;
+      color: #f97316;
+      word-break: break-all;
+    }
+
+    .maplibregl-ctrl-attrib { font-size: 9px !important; }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div id="header">
+  <div class="logo">⚡</div>
+  <div>
+    <h1>Rede de Distribuição — Light</h1>
+    <p>Segmentos MT/BT · Vegetação · Conjuntos</p>
+  </div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+
+  <!-- SIDEBAR -->
+  <div id="sidebar">
+
+    <div id="status" class="loading">⏳ Aguardando arquivos PMTiles…</div>
+
+    <!-- CAMADAS BASE -->
+    <div class="sidebar-section">
+      <h3>Fundo</h3>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-satellite" checked />
+        <div class="layer-swatch" style="background:#4a5568; border:1px solid #718096;"></div>
+        <div>
+          <div class="layer-label">Satélite</div>
+          <div class="layer-sublabel">ESRI World Imagery</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONJUNTOS -->
+    <div class="sidebar-section">
+      <h3>Conjuntos</h3>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-conj" checked />
+        <div class="layer-swatch outline" style="border: 2.5px solid #000;"></div>
+        <div>
+          <div class="layer-label">Conjuntos</div>
+          <div class="layer-sublabel">Área de concessão</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VEGETAÇÃO -->
+    <div class="sidebar-section">
+      <h3>Vegetação</h3>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-veg" checked />
+        <div class="layer-swatch" style="background:#22c55e;"></div>
+        <div>
+          <div class="layer-label">Vegetação</div>
+          <div class="layer-sublabel">Polígonos mapeados</div>
+        </div>
+      </div>
+      <div class="opacity-row">
+        <label>Opacidade</label>
+        <input type="range" id="opacity-veg" min="0" max="100" value="70" />
+        <span id="opacity-veg-val">70%</span>
+      </div>
+    </div>
+
+    <!-- SEGMENTOS MT -->
+    <div class="sidebar-section">
+      <h3>Média Tensão (MT)</h3>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-ssdmt" checked />
+        <div class="layer-swatch line" style="background:#3b82f6;"></div>
+        <div>
+          <div class="layer-label">MT Coberto</div>
+          <div class="layer-sublabel">Com isolamento</div>
+        </div>
+      </div>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-ssdmt-nu" checked />
+        <div class="layer-swatch line" style="background:#ef4444;"></div>
+        <div>
+          <div class="layer-label">MT Nú (NU)</div>
+          <div class="layer-sublabel">Sem isolamento</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SEGMENTOS BT -->
+    <div class="sidebar-section">
+      <h3>Baixa Tensão (BT)</h3>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-ssdbt" checked />
+        <div class="layer-swatch line" style="background:#93c5fd;"></div>
+        <div>
+          <div class="layer-label">BT Coberta</div>
+          <div class="layer-sublabel">Com isolamento</div>
+        </div>
+      </div>
+      <div class="layer-item">
+        <input type="checkbox" id="chk-ssdbt-nu" checked />
+        <div class="layer-swatch line" style="background:#fca5a5;"></div>
+        <div>
+          <div class="layer-label">BT Nua (NU)</div>
+          <div class="layer-sublabel">Sem isolamento</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /sidebar -->
+
+  <!-- MAP -->
+  <div id="map">
+    <div id="zoom-badge">Zoom: 8</div>
+
+    <!-- Hint quando sem PMTiles -->
+    <div id="overlay-hint">
+      <h2>📁 Configure os arquivos PMTiles</h2>
+      <p>
+        Após gerar os arquivos com o <strong>tippecanoe</strong>,
+        hospede-os e atualize os caminhos no início do script abaixo da variável
+        <strong>PMTILES_URLS</strong>.
+      </p>
+      <code>PMTILES_URLS.vegetacao = "https://…/vegetacao.pmtiles"</code>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  ⚙️  CONFIGURAÇÃO — EDITE AQUI OS CAMINHOS DOS SEUS ARQUIVOS
+// ══════════════════════════════════════════════════════════
+const PMTILES_URLS = {
+  vegetacao : "https://pub-b458a9d66ff340e2a60e68f20f7d4955.r2.dev/VEGETACAO.pmtiles",
+  conj      : "https://pub-b458a9d66ff340e2a60e68f20f7d4955.r2.dev/conj.pmtiles",
+  ssdmt     : "https://pub-b458a9d66ff340e2a60e68f20f7d4955.r2.dev/ssdmt.pmtiles",
+  ssdbt     : "https://pub-b458a9d66ff340e2a60e68f20f7d4955.r2.dev/ssdbt.pmtiles",
+  ssdmt_nu  : "https://pub-b458a9d66ff340e2a60e68f20f7d4955.r2.dev/SSDMT_NU.pmtiles",
+  ssdbt_nu  : "https://pub-b458a9d66ff340e2a60e68f20f7d4955.r2.dev/SSDBT_NU.pmtiles",
+};
+
+// Nomes exatos confirmados no R2:
+// SSDBT_NU.pmtiles, SSDMT_NU.pmtiles, VEGETACAO.pmtiles (maiúsculo)
+// conj.pmtiles, ssdbt.pmtiles, ssdmt.pmtiles (minúsculo)
+
+// Centro aproximado da área de concessão da Light (RJ)
+const CENTER  = [-43.4, -22.7];
+const ZOOM    = 9;
+
+// ══════════════════════════════════════════════════════════
+//  REGISTRAR PROTOCOLO PMTILES
+// ══════════════════════════════════════════════════════════
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocol.tile);
+
+// ══════════════════════════════════════════════════════════
+//  INICIALIZAR MAPA
+// ══════════════════════════════════════════════════════════
+const map = new maplibregl.Map({
+  container: "map",
+  style: {
+    version: 8,
+    glyphs: "https://fonts.openmaptiles.org/{fontstack}/{range}.pbf",
+    sources: {
+      "satellite": {
+        type: "raster",
+        tiles: [
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+        ],
+        tileSize: 256,
+        attribution: "© Esri, Maxar, Earthstar Geographics"
+      }
+    },
+    layers: [
+      { id: "satellite-layer", type: "raster", source: "satellite" }
+    ]
+  },
+  center: CENTER,
+  zoom: ZOOM,
+  maxZoom: 19
+});
+
+// Controles
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
+map.addControl(new maplibregl.FullscreenControl(), "top-right");
+
+// Badge de zoom
+map.on("zoom", () => {
+  document.getElementById("zoom-badge").textContent =
+    "Zoom: " + map.getZoom().toFixed(1);
+});
+
+// ══════════════════════════════════════════════════════════
+//  CARREGAR CAMADAS AO INICIAR
+// ══════════════════════════════════════════════════════════
+map.on("load", () => {
+  const status = document.getElementById("status");
+  const hint   = document.getElementById("overlay-hint");
+
+  try {
+    // ── VEGETAÇÃO ──
+    map.addSource("vegetacao-src", {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URLS.vegetacao
+    });
+    map.addLayer({
+      id: "vegetacao-fill",
+      type: "fill",
+      source: "vegetacao-src",
+      "source-layer": "VEGETACAO",
+      paint: {
+        "fill-color": "#22c55e",
+        "fill-opacity": 0.70
+      }
+    });
+    map.addLayer({
+      id: "vegetacao-outline",
+      type: "line",
+      source: "vegetacao-src",
+      "source-layer": "VEGETACAO",
+      paint: {
+        "line-color": "#16a34a",
+        "line-width": 0.6
+      }
+    });
+
+    // ── CONJUNTOS ──
+    map.addSource("conj-src", {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URLS.conj
+    });
+    map.addLayer({
+      id: "conj-fill",
+      type: "fill",
+      source: "conj-src",
+      "source-layer": "conj",
+      paint: {
+        "fill-color": "#000000",
+        "fill-opacity": 0.0
+      }
+    });
+    map.addLayer({
+      id: "conj-outline",
+      type: "line",
+      source: "conj-src",
+      "source-layer": "conj",
+      paint: {
+        "line-color": "#000000",
+        "line-width": 1.8
+      }
+    });
+
+    // ── SSDMT (MT Coberto — Azul escuro) ──
+    map.addSource("ssdmt-src", {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URLS.ssdmt
+    });
+    map.addLayer({
+      id: "ssdmt-line",
+      type: "line",
+      source: "ssdmt-src",
+      "source-layer": "ssdmt",
+      paint: {
+        "line-color": "#3b82f6",
+        "line-width": 1.2
+      }
+    });
+
+    // ── SSDBT (BT Coberta — Azul claro) ──
+    map.addSource("ssdbt-src", {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URLS.ssdbt
+    });
+    map.addLayer({
+      id: "ssdbt-line",
+      type: "line",
+      source: "ssdbt-src",
+      "source-layer": "ssdbt",
+      paint: {
+        "line-color": "#93c5fd",
+        "line-width": 0.8
+      }
+    });
+
+    // ── SSDMT_NU (MT Nú — Vermelho escuro) ──
+    map.addSource("ssdmt-nu-src", {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URLS.ssdmt_nu
+    });
+    map.addLayer({
+      id: "ssdmt-nu-line",
+      type: "line",
+      source: "ssdmt-nu-src",
+      "source-layer": "SSDMT_NU",
+      paint: {
+        "line-color": "#ef4444",
+        "line-width": 1.5
+      }
+    });
+
+    // ── SSDBT_NU (BT Nua — Vermelho claro) ──
+    map.addSource("ssdbt-nu-src", {
+      type: "vector",
+      url: "pmtiles://" + PMTILES_URLS.ssdbt_nu
+    });
+    map.addLayer({
+      id: "ssdbt-nu-line",
+      type: "line",
+      source: "ssdbt-nu-src",
+      "source-layer": "SSDBT_NU",
+      paint: {
+        "line-color": "#fca5a5",
+        "line-width": 1.0
+      }
+    });
+
+    // Sucesso
+    status.textContent = "✅ Camadas carregadas";
+    status.className = "ready";
+    hint.style.display = "none";
+
+  } catch (e) {
+    status.textContent = "⚠️ Configure os caminhos PMTiles";
+    status.className = "error";
+    console.warn("PMTiles ainda não configurados:", e);
+  }
+});
+
+// ══════════════════════════════════════════════════════════
+//  CONTROLES DE VISIBILIDADE
+// ══════════════════════════════════════════════════════════
+function toggleLayer(ids, visible) {
+  ids.forEach(id => {
+    if (map.getLayer(id)) {
+      map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+    }
+  });
+}
+
+document.getElementById("chk-satellite").addEventListener("change", e => {
+  toggleLayer(["satellite-layer"], e.target.checked);
+});
+
+document.getElementById("chk-veg").addEventListener("change", e => {
+  toggleLayer(["vegetacao-fill","vegetacao-outline"], e.target.checked);
+});
+
+document.getElementById("chk-conj").addEventListener("change", e => {
+  toggleLayer(["conj-fill","conj-outline"], e.target.checked);
+});
+
+document.getElementById("chk-ssdmt").addEventListener("change", e => {
+  toggleLayer(["ssdmt-line"], e.target.checked);
+});
+
+document.getElementById("chk-ssdbt").addEventListener("change", e => {
+  toggleLayer(["ssdbt-line"], e.target.checked);
+});
+
+document.getElementById("chk-ssdmt-nu").addEventListener("change", e => {
+  toggleLayer(["ssdmt-nu-line"], e.target.checked);
+});
+
+document.getElementById("chk-ssdbt-nu").addEventListener("change", e => {
+  toggleLayer(["ssdbt-nu-line"], e.target.checked);
+});
+
+// ── Slider de opacidade da vegetação ──
+const opSlider = document.getElementById("opacity-veg");
+const opVal    = document.getElementById("opacity-veg-val");
+
+opSlider.addEventListener("input", e => {
+  const v = e.target.value / 100;
+  opVal.textContent = e.target.value + "%";
+  if (map.getLayer("vegetacao-fill")) {
+    map.setPaintProperty("vegetacao-fill", "fill-opacity", v);
+  }
+});
+
+// ══════════════════════════════════════════════════════════
+//  POPUP AO CLICAR
+// ══════════════════════════════════════════════════════════
+const clickableLayers = [
+  "vegetacao-fill",
+  "conj-fill",
+  "ssdmt-line", "ssdbt-line",
+  "ssdmt-nu-line", "ssdbt-nu-line"
+];
+
+map.on("click", e => {
+  const features = map.queryRenderedFeatures(e.point, { layers: clickableLayers });
+  if (!features.length) return;
+
+  const f    = features[0];
+  const props = f.properties;
+  const rows  = Object.entries(props)
+    .map(([k, v]) =>
+      `<tr><td style="color:#8b949e;padding:2px 8px 2px 0;font-size:11px">${k}</td>
+           <td style="color:#e6edf3;font-size:11px">${v}</td></tr>`)
+    .join("");
+
+  new maplibregl.Popup({ closeButton: true, maxWidth: "300px" })
+    .setLngLat(e.lngLat)
+    .setHTML(`
+      <div style="background:#161b22;border-radius:6px;padding:10px;font-family:'Segoe UI',sans-serif">
+        <div style="font-size:12px;font-weight:700;color:#f0f6fc;margin-bottom:8px;border-bottom:1px solid #30363d;padding-bottom:6px">
+          ${f.layer.id.replace(/-/g," ").toUpperCase()}
+        </div>
+        <table>${rows}</table>
+      </div>`)
+    .addTo(map);
+});
+
+// Cursor
+clickableLayers.forEach(id => {
+  map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
+  map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
+});
+</script>
+</body>
+</html>
